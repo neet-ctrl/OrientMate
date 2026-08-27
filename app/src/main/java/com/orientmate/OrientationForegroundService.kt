@@ -4,16 +4,14 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
-import android.app.AlarmManager
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.hardware.SensorManager
@@ -21,7 +19,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.OrientationEventListener
@@ -48,33 +45,10 @@ class OrientationForegroundService : Service() {
     private var bubbleHiddenForCurrentMismatch = false
     private var spinAnimator: ObjectAnimator? = null
     private var breathingAnimator: AnimatorSet? = null
-    private var lifecycleReceiverRegistered = false
 
     private val hideBubbleRunnable = Runnable {
         bubbleHiddenForCurrentMismatch = true
         detachBubble()
-    }
-
-    private val watchdogRunnable = object : Runnable {
-        override fun run() {
-            rearmOrientationListener()
-            refreshMismatchSafely()
-            mainHandler.postDelayed(this, SENSOR_WATCHDOG_MS)
-        }
-    }
-
-    private val lifecycleReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                Intent.ACTION_SCREEN_ON,
-                Intent.ACTION_USER_UNLOCKED -> {
-                    mainHandler.post {
-                        rearmOrientationListener()
-                        refreshMismatchSafely()
-                    }
-                }
-            }
-        }
     }
 
     private val mismatchPoller = object : Runnable {
@@ -118,118 +92,17 @@ class OrientationForegroundService : Service() {
         orientationListener.enable()
         mainHandler.removeCallbacks(mismatchPoller)
         mainHandler.post(mismatchPoller)
-        mainHandler.removeCallbacks(watchdogRunnable)
-        mainHandler.postDelayed(watchdogRunnable, SENSOR_WATCHDOG_MS)
-        registerLifecycleReceiver()
-        scheduleServiceWatchdog()
         return START_STICKY
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(mismatchPoller)
-        mainHandler.removeCallbacks(watchdogRunnable)
         if (::orientationListener.isInitialized) orientationListener.disable()
-        if (lifecycleReceiverRegistered) {
-            unregisterReceiver(lifecycleReceiver)
-            lifecycleReceiverRegistered = false
-        }
-        // Deliberately keep the alarm scheduled. If Android destroys this
-        // service, the receiver can bring it back without opening the app.
-        scheduleServiceRestart(RECOVERY_RESTART_DELAY_MS)
         detachBubble()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        // finishAndRemoveTask() and OEM task managers can trigger this even
-        // though the foreground service should remain active.
-        scheduleServiceRestart(RECOVERY_RESTART_DELAY_MS)
-        super.onTaskRemoved(rootIntent)
-    }
-
-    private fun rearmOrientationListener() {
-        try {
-            orientationListener.disable()
-            orientationListener.enable()
-        } catch (_: RuntimeException) {
-            // The watchdog will retry on its next pass.
-        }
-    }
-
-    private fun registerLifecycleReceiver() {
-        if (lifecycleReceiverRegistered) return
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_UNLOCKED)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(lifecycleReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(lifecycleReceiver, filter)
-        }
-        lifecycleReceiverRegistered = true
-    }
-
-    private fun scheduleServiceWatchdog() {
-        val alarmManager = getSystemService(ALARM_SERVICE) as AlarmManager
-        val pendingIntent = serviceWatchdogPendingIntent()
-        alarmManager.setInexactRepeating(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            SystemClock.elapsedRealtime() + SERVICE_WATCHDOG_ALARM_MS,
-            SERVICE_WATCHDOG_ALARM_MS,
-            pendingIntent
-        )
-    }
-
-    private fun scheduleServiceRestart(delayMs: Long) {
-        val alarmManager = getSystemService(ALARM_SERVICE) as AlarmManager
-        val pendingIntent = serviceRestartPendingIntent()
-        val triggerAt = SystemClock.elapsedRealtime() + delayMs
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                triggerAt,
-                pendingIntent
-            )
-        } else {
-            alarmManager.set(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                triggerAt,
-                pendingIntent
-            )
-        }
-    }
-
-    private fun serviceWatchdogPendingIntent(): PendingIntent =
-        PendingIntent.getBroadcast(
-            this,
-            SERVICE_WATCHDOG_REQUEST_CODE,
-            Intent(this, BootReceiver::class.java).setAction(
-                BootReceiver.ACTION_SERVICE_WATCHDOG
-            ),
-            pendingIntentFlags()
-        )
-
-    private fun serviceRestartPendingIntent(): PendingIntent =
-        PendingIntent.getBroadcast(
-            this,
-            SERVICE_RESTART_REQUEST_CODE,
-            Intent(this, BootReceiver::class.java).setAction(
-                BootReceiver.ACTION_SERVICE_RESTART
-            ),
-            pendingIntentFlags()
-        )
-
-    private fun pendingIntentFlags(): Int =
-        PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                PendingIntent.FLAG_IMMUTABLE
-            } else {
-                0
-            }
 
     private fun refreshMismatchSafely() {
         try {
@@ -425,18 +298,16 @@ class OrientationForegroundService : Service() {
     private fun startBreathing() {
         val scaleX = ObjectAnimator.ofFloat(bubble, View.SCALE_X, 1f, 1.15f, 1f)
         val scaleY = ObjectAnimator.ofFloat(bubble, View.SCALE_Y, 1f, 1.15f, 1f)
+        scaleX.duration = BREATH_DURATION_MS
+        scaleX.repeatMode = ValueAnimator.REVERSE
+        scaleX.repeatCount = ValueAnimator.INFINITE
+        scaleY.duration = BREATH_DURATION_MS
+        scaleY.repeatMode = ValueAnimator.REVERSE
+        scaleY.repeatCount = ValueAnimator.INFINITE
+
         val breathing = AnimatorSet()
         breathing.playTogether(scaleX, scaleY)
-        breathing.duration = BREATH_DURATION_MS
         breathing.startDelay = BREATH_START_DELAY_MS
-        breathing.addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) {
-                if (bubbleAttached && breathingAnimator === breathing) {
-                    breathingAnimator = null
-                    startBreathing()
-                }
-            }
-        })
         breathingAnimator = breathing
         breathing.start()
     }
@@ -519,10 +390,5 @@ class OrientationForegroundService : Service() {
         private const val BREATH_DURATION_MS = 1500L
         private const val BREATH_START_DELAY_MS = 100L
         private const val BUBBLE_VISIBLE_MS = 5_000L
-        private const val SENSOR_WATCHDOG_MS = 30_000L
-        private const val SERVICE_WATCHDOG_ALARM_MS = 15 * 60 * 1_000L
-        private const val RECOVERY_RESTART_DELAY_MS = 2_000L
-        private const val SERVICE_WATCHDOG_REQUEST_CODE = 4_010
-        private const val SERVICE_RESTART_REQUEST_CODE = 4_011
     }
 }

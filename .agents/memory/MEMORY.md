@@ -1,0 +1,1 @@
+- [Android monitor lifecycle](android-monitor-lifecycle.md) — keep the orientation monitor simple and foreground-based; avoid layered restart mechanisms that destabilize overlay state.
