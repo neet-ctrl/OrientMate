@@ -13,9 +13,11 @@ internal object OrientationMath {
     }
 
     fun displayRotationToScreenOrientation(rotation: Int): Int = when (rotation) {
-        Surface.ROTATION_90 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        // OrientationEventListener reports the phone's landscape angles in the
+        // opposite direction from Surface rotation on portrait-native devices.
+        Surface.ROTATION_90 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
         Surface.ROTATION_180 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
-        Surface.ROTATION_270 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        Surface.ROTATION_270 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
@@ -24,6 +26,21 @@ internal object OrientationMath {
         ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT -> 180
         ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE -> 270
         else -> 0
+    }
+
+    fun degreesToScreenOrientation(degrees: Int): Int = when (degrees) {
+        90 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        180 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+        270 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+
+    fun degreesToSurfaceRotation(degrees: Int): Int = when (degrees) {
+        // Keep this in the same coordinate system as displayRotationToScreenOrientation.
+        90 -> Surface.ROTATION_270
+        180 -> Surface.ROTATION_180
+        270 -> Surface.ROTATION_90
+        else -> Surface.ROTATION_0
     }
 
     fun shortestDelta(from: Int, to: Int): Float {

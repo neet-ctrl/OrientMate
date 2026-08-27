@@ -21,7 +21,6 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.OrientationEventListener
-import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -40,8 +39,16 @@ class OrientationForegroundService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var bubbleAttached = false
     private var physicalDegrees = 0
-    private var lastAnimatedLocked: Int? = null
-    private var lastAnimatedPhysical: Int? = null
+    private var activeMismatchLocked: Int? = null
+    private var activeMismatchPhysical: Int? = null
+    private var bubbleHiddenForCurrentMismatch = false
+    private var spinAnimator: ObjectAnimator? = null
+    private var breathingAnimator: AnimatorSet? = null
+
+    private val hideBubbleRunnable = Runnable {
+        bubbleHiddenForCurrentMismatch = true
+        detachBubble()
+    }
 
     private val mismatchPoller = object : Runnable {
         override fun run() {
@@ -97,10 +104,11 @@ class OrientationForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun buildBubble() {
-        val size = dp(60)
+        val size = dp(48)
         bubble = FrameLayout(this).apply {
             background = getDrawable(R.drawable.bubble_background)
-            elevation = dp(8).toFloat()
+            foreground = getDrawable(R.drawable.bubble_ripple)
+            elevation = dp(10).toFloat()
             contentDescription = getString(R.string.bubble_content_description)
             isClickable = true
             setOnClickListener { rotateToPhysicalOrientation() }
@@ -108,7 +116,7 @@ class OrientationForegroundService : Service() {
         arrow = ImageView(this).apply {
             setImageResource(R.drawable.ic_rotate_arrow)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = getString(R.string.bubble_content_description)
         }
         bubble.addView(
@@ -131,8 +139,8 @@ class OrientationForegroundService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = dp(18)
-            y = dp(112)
+            x = dp(16)
+            y = dp(104)
         }
     }
 
@@ -150,45 +158,84 @@ class OrientationForegroundService : Service() {
         val mismatch = OrientationMath.isMismatch(lockedDegrees, physicalDegrees)
 
         if (!mismatch) {
-            lastAnimatedLocked = null
-            lastAnimatedPhysical = null
+            activeMismatchLocked = null
+            activeMismatchPhysical = null
+            bubbleHiddenForCurrentMismatch = false
             detachBubble()
             return
         }
 
-        if (!bubbleAttached) attachBubble()
-        if (lastAnimatedLocked != lockedDegrees || lastAnimatedPhysical != physicalDegrees) {
+        val mismatchChanged =
+            activeMismatchLocked != lockedDegrees ||
+                activeMismatchPhysical != physicalDegrees
+        if (mismatchChanged) {
+            activeMismatchLocked = lockedDegrees
+            activeMismatchPhysical = physicalDegrees
+            bubbleHiddenForCurrentMismatch = false
+            attachBubble()
             animateArrow(lockedDegrees, physicalDegrees)
-            lastAnimatedLocked = lockedDegrees
-            lastAnimatedPhysical = physicalDegrees
+            scheduleBubbleHide()
+        } else if (!bubbleAttached && !bubbleHiddenForCurrentMismatch) {
+            // Rotation can temporarily detach an overlay during a
+            // configuration change. Retry it without re-showing a timed-out
+            // bubble for the same unchanged mismatch.
+            if (attachBubble()) scheduleBubbleHide()
         }
     }
 
-    private fun attachBubble() {
-        if (bubbleAttached) return
+    private fun attachBubble(): Boolean {
+        if (bubbleAttached) return true
+        if (bubble.parent != null) {
+            bubbleAttached = true
+            return true
+        }
         try {
             windowManager.addView(bubble, windowParams)
             bubbleAttached = true
+            return true
         } catch (_: WindowManager.BadTokenException) {
             // The special permission may have been revoked while the service ran.
             bubbleAttached = false
         } catch (_: SecurityException) {
             bubbleAttached = false
+        } catch (_: IllegalArgumentException) {
+            // A configuration change can finish adding the view before the
+            // window manager reports it. Reuse it if it is already attached.
+            bubbleAttached = bubble.parent != null
         }
+        return bubbleAttached
+    }
+
+    private fun scheduleBubbleHide() {
+        mainHandler.removeCallbacks(hideBubbleRunnable)
+        mainHandler.postDelayed(hideBubbleRunnable, BUBBLE_VISIBLE_MS)
     }
 
     private fun detachBubble() {
-        if (!bubbleAttached) return
-        bubble.animate().cancel()
-        arrow.animate().cancel()
+        mainHandler.removeCallbacks(hideBubbleRunnable)
+        cancelBubbleAnimations()
         bubble.scaleX = 1f
         bubble.scaleY = 1f
+        if (!bubbleAttached) return
         try {
             windowManager.removeView(bubble)
         } catch (_: IllegalArgumentException) {
             // The system already removed the overlay during a configuration change.
         }
         bubbleAttached = false
+    }
+
+    private fun cancelBubbleAnimations() {
+        val runningSpin = spinAnimator
+        spinAnimator = null
+        runningSpin?.cancel()
+
+        val runningBreathing = breathingAnimator
+        breathingAnimator = null
+        runningBreathing?.cancel()
+
+        bubble.animate().cancel()
+        arrow.animate().cancel()
     }
 
     /**
@@ -198,8 +245,7 @@ class OrientationForegroundService : Service() {
      * suggested action remains noticeable without being distracting.
      */
     private fun animateArrow(lockedDegrees: Int, physicalDegrees: Int) {
-        arrow.animate().cancel()
-        bubble.animate().cancel()
+        cancelBubbleAnimations()
         bubble.scaleX = 1f
         bubble.scaleY = 1f
         val endRotation = lockedDegrees + OrientationMath.shortestDelta(
@@ -219,30 +265,38 @@ class OrientationForegroundService : Service() {
         }
         spin.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
-                if (bubbleAttached) startBreathing()
+                if (bubbleAttached && spinAnimator === spin) {
+                    spinAnimator = null
+                    startBreathing()
+                }
             }
         })
+        spinAnimator = spin
         spin.start()
     }
 
     private fun startBreathing() {
         val scaleX = ObjectAnimator.ofFloat(bubble, View.SCALE_X, 1f, 1.15f, 1f)
         val scaleY = ObjectAnimator.ofFloat(bubble, View.SCALE_Y, 1f, 1.15f, 1f)
-        AnimatorSet().apply {
-            playTogether(scaleX, scaleY)
-            duration = BREATH_DURATION_MS
-            startDelay = BREATH_START_DELAY_MS
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (bubbleAttached) startBreathing()
+        val breathing = AnimatorSet()
+        breathing.playTogether(scaleX, scaleY)
+        breathing.duration = BREATH_DURATION_MS
+        breathing.startDelay = BREATH_START_DELAY_MS
+        breathing.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (bubbleAttached && breathingAnimator === breathing) {
+                    breathingAnimator = null
+                    startBreathing()
                 }
-            })
-            start()
-        }
+            }
+        })
+        breathingAnimator = breathing
+        breathing.start()
     }
 
     private fun rotateToPhysicalOrientation() {
         val targetDegrees = physicalDegrees
+        bubbleHiddenForCurrentMismatch = true
         detachBubble()
         applySystemRotation(targetDegrees)
         startActivity(
@@ -265,12 +319,7 @@ class OrientationForegroundService : Service() {
             return
         }
 
-        val rotation = when (degrees) {
-            90 -> Surface.ROTATION_90
-            180 -> Surface.ROTATION_180
-            270 -> Surface.ROTATION_270
-            else -> Surface.ROTATION_0
-        }
+        val rotation = OrientationMath.degreesToSurfaceRotation(degrees)
         try {
             Settings.System.putInt(contentResolver, Settings.System.USER_ROTATION, rotation)
         } catch (_: SecurityException) {
@@ -322,5 +371,6 @@ class OrientationForegroundService : Service() {
         private const val SPIN_DURATION_MS = 300L
         private const val BREATH_DURATION_MS = 1500L
         private const val BREATH_START_DELAY_MS = 100L
+        private const val BUBBLE_VISIBLE_MS = 5_000L
     }
 }

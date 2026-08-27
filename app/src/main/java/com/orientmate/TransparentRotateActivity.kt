@@ -1,7 +1,6 @@
 package com.orientmate
 
 import android.app.Activity
-import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -26,14 +25,7 @@ class TransparentRotateActivity : Activity() {
         window.setLayout(1, 1)
 
         val degrees = intent.getIntExtra(EXTRA_DEGREES, 0)
-        setRequestedOrientation(
-            when (degrees) {
-                90 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                180 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
-                270 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-                else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            }
-        )
+        setRequestedOrientation(OrientationMath.degreesToScreenOrientation(degrees))
         finishHandler.postDelayed(finishRunnable, FINISH_DELAY_MS)
     }
 
