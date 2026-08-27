@@ -44,6 +44,8 @@ class TransparentRotateActivity : Activity() {
 
     companion object {
         const val EXTRA_DEGREES = "physical_degrees"
-        private const val FINISH_DELAY_MS = 50L
+        // Give Android enough time to apply the requested rotation before the
+        // transparent fallback activity releases its temporary orientation.
+        private const val FINISH_DELAY_MS = 350L
     }
 }

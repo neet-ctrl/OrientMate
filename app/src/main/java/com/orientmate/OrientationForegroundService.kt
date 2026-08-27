@@ -18,8 +18,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.OrientationEventListener
+import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -242,11 +244,38 @@ class OrientationForegroundService : Service() {
     private fun rotateToPhysicalOrientation() {
         val targetDegrees = physicalDegrees
         detachBubble()
+        applySystemRotation(targetDegrees)
         startActivity(
             Intent(this, TransparentRotateActivity::class.java)
                 .putExtra(TransparentRotateActivity.EXTRA_DEGREES, targetDegrees)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         )
+    }
+
+    /**
+     * A service cannot permanently change another app's requested orientation.
+     * With the user's Modify system settings approval, update the same global
+     * USER_ROTATION value used by Android's rotation lock quick setting. This
+     * makes the rotation persist after the transparent helper activity exits.
+     */
+    private fun applySystemRotation(degrees: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            !Settings.System.canWrite(this)
+        ) {
+            return
+        }
+
+        val rotation = when (degrees) {
+            90 -> Surface.ROTATION_90
+            180 -> Surface.ROTATION_180
+            270 -> Surface.ROTATION_270
+            else -> Surface.ROTATION_0
+        }
+        try {
+            Settings.System.putInt(contentResolver, Settings.System.USER_ROTATION, rotation)
+        } catch (_: SecurityException) {
+            // The user may have revoked Modify system settings after setup.
+        }
     }
 
     private fun createNotificationChannel() {

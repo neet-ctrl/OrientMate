@@ -24,6 +24,7 @@ import com.google.android.material.button.MaterialButton
 class MainActivity : AppCompatActivity() {
     private lateinit var overlayStatus: TextView
     private lateinit var batteryStatus: TextView
+    private lateinit var systemSettingsStatus: TextView
     private lateinit var notificationStatus: TextView
     private lateinit var serviceStatus: TextView
     private lateinit var startButton: MaterialButton
@@ -53,9 +54,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
-                .getBoolean(SETUP_COMPLETE, false)
-        ) {
+        val setupComplete = getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
+            .getBoolean(SETUP_COMPLETE, false)
+        if (setupComplete && systemRotationControlGranted()) {
             startServiceAndClose()
             return
         }
@@ -63,6 +64,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_setup)
         overlayStatus = findViewById(R.id.overlayStatus)
         batteryStatus = findViewById(R.id.batteryStatus)
+        systemSettingsStatus = findViewById(R.id.systemSettingsStatus)
         notificationStatus = findViewById(R.id.notificationStatus)
         serviceStatus = findViewById(R.id.serviceStatus)
         startButton = findViewById(R.id.startButton)
@@ -91,6 +93,9 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.batteryAction).setOnClickListener {
             openBatteryOptimizationSettings()
+        }
+        findViewById<View>(R.id.systemSettingsAction).setOnClickListener {
+            openSystemSettingsPermission()
         }
         findViewById<View>(R.id.notificationAction).setOnClickListener {
             requestNotificationPermission()
@@ -128,15 +133,21 @@ class MainActivity : AppCompatActivity() {
     private fun updatePermissionStates() {
         val overlayGranted = Settings.canDrawOverlays(this)
         val batteryGranted = isIgnoringBatteryOptimizations()
+        val systemSettingsGranted = systemRotationControlGranted()
         val notificationGranted = notificationPermissionGranted()
 
         updateStatus(overlayStatus, overlayGranted)
         updateStatus(batteryStatus, batteryGranted)
+        updateStatus(systemSettingsStatus, systemSettingsGranted)
         updateStatus(notificationStatus, notificationGranted)
         updateStatus(serviceStatus, true)
 
         startButton.isEnabled =
-            overlayGranted && batteryGranted && notificationGranted && hasOrientationSensor()
+            overlayGranted &&
+                batteryGranted &&
+                systemSettingsGranted &&
+                notificationGranted &&
+                hasOrientationSensor()
     }
 
     private fun currentOrientationSensor(): Sensor? =
@@ -231,6 +242,9 @@ class MainActivity : AppCompatActivity() {
             powerManager.isIgnoringBatteryOptimizations(packageName)
     }
 
+    private fun systemRotationControlGranted(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.System.canWrite(this)
+
     private fun notificationPermissionGranted(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(
@@ -252,6 +266,17 @@ class MainActivity : AppCompatActivity() {
             })
         } catch (_: Exception) {
             startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+    }
+
+    private fun openSystemSettingsPermission() {
+        if (systemRotationControlGranted()) return
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            })
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
         }
     }
 

@@ -25,6 +25,8 @@
     <string name="overlay_description">Shows the rotation bubble above the app you are using.</string>
     <string name="battery_title">Stay active in the background</string>
     <string name="battery_description">Lets OrientMate keep watching while the phone is idle.</string>
+    <string name="system_settings_title">Control system rotation</string>
+    <string name="system_settings_description">Lets the bubble apply the new locked rotation to the screen, including the app underneath it.</string>
     <string name="notification_setup_title">Foreground service notification</string>
     <string name="notification_setup_description">Keeps the always-on orientation service visible to Android.</string>
     <string name="service_title">Orientation listener</string>
