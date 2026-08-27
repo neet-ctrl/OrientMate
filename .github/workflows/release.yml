@@ -37,6 +37,20 @@ jobs:
       - name: Grant execute permission to Gradle launcher
         run: chmod +x gradlew
 
+      - name: Validate signing secrets are present
+        shell: bash
+        run: |
+          missing=0
+          for secret_name in KEYSTORE KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!secret_name}" ]; then
+              echo "::error::Missing GitHub Actions secret: ${secret_name}"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
       - name: Build signed release APK
         run: ./gradlew --no-daemon clean assembleRelease
 

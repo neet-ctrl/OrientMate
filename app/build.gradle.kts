@@ -6,10 +6,15 @@ plugins {
 }
 
 val keystoreBase64 = System.getenv("KEYSTORE")
-val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
-val keyAlias = System.getenv("KEY_ALIAS")
-val keyPassword = System.getenv("KEY_PASSWORD")
-val signingReady = listOf(keystoreBase64, keystorePassword, keyAlias, keyPassword)
+val signingStorePassword = System.getenv("KEYSTORE_PASSWORD")
+val signingKeyAlias = System.getenv("KEY_ALIAS")
+val signingKeyPassword = System.getenv("KEY_PASSWORD")
+val signingReady = listOf(
+    keystoreBase64,
+    signingStorePassword,
+    signingKeyAlias,
+    signingKeyPassword
+)
     .all { !it.isNullOrBlank() }
 
 if (System.getenv("CI").equals("true", ignoreCase = true) && !signingReady) {
@@ -23,7 +28,9 @@ if (System.getenv("CI").equals("true", ignoreCase = true) && !signingReady) {
 val releaseKeystore = rootProject.file(".ci-signing/orientmate-release.jks")
 if (signingReady && !releaseKeystore.exists()) {
     releaseKeystore.parentFile.mkdirs()
-    releaseKeystore.writeBytes(Base64.getDecoder().decode(keystoreBase64!!))
+    releaseKeystore.writeBytes(
+        Base64.getDecoder().decode(keystoreBase64!!.filterNot(Char::isWhitespace))
+    )
 }
 
 android {
@@ -51,9 +58,9 @@ android {
         create("release") {
             if (signingReady) {
                 storeFile = releaseKeystore
-                storePassword = keystorePassword
-                this.keyAlias = keyAlias
-                this.keyPassword = keyPassword
+                storePassword = requireNotNull(signingStorePassword)
+                this.keyAlias = requireNotNull(signingKeyAlias)
+                this.keyPassword = requireNotNull(signingKeyPassword)
             }
         }
     }
