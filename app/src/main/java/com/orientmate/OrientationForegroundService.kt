@@ -52,7 +52,7 @@ class OrientationForegroundService : Service() {
 
     private val mismatchPoller = object : Runnable {
         override fun run() {
-            refreshMismatch()
+            refreshMismatchSafely()
             mainHandler.postDelayed(this, MISMATCH_POLL_MS)
         }
     }
@@ -70,7 +70,7 @@ class OrientationForegroundService : Service() {
             override fun onOrientationChanged(orientation: Int) {
                 if (orientation == ORIENTATION_UNKNOWN) return
                 physicalDegrees = OrientationMath.snapPhysicalDegrees(orientation)
-                refreshMismatch()
+                refreshMismatchSafely()
             }
         }
     }
@@ -102,6 +102,19 @@ class OrientationForegroundService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun refreshMismatchSafely() {
+        try {
+            refreshMismatch()
+        } catch (_: RuntimeException) {
+            // A transient WindowManager/configuration error must not kill the
+            // foreground service or stop the polling loop permanently.
+            activeMismatchLocked = null
+            activeMismatchPhysical = null
+            bubbleHiddenForCurrentMismatch = false
+            detachBubble()
+        }
+    }
 
     private fun buildBubble() {
         val size = dp(48)
@@ -202,6 +215,8 @@ class OrientationForegroundService : Service() {
             // A configuration change can finish adding the view before the
             // window manager reports it. Reuse it if it is already attached.
             bubbleAttached = bubble.parent != null
+        } catch (_: RuntimeException) {
+            bubbleAttached = bubble.parent != null
         }
         return bubbleAttached
     }
@@ -218,9 +233,13 @@ class OrientationForegroundService : Service() {
         bubble.scaleY = 1f
         if (!bubbleAttached) return
         try {
-            windowManager.removeView(bubble)
+            // removeView() is asynchronous. Immediate removal prevents a
+            // fast sequence of rotations from racing the next addView().
+            windowManager.removeViewImmediate(bubble)
         } catch (_: IllegalArgumentException) {
             // The system already removed the overlay during a configuration change.
+        } catch (_: RuntimeException) {
+            // Keep the service alive if WindowManager is briefly unavailable.
         }
         bubbleAttached = false
     }
