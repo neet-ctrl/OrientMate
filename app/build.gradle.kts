@@ -1,0 +1,86 @@
+import java.util.Base64
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+val keystoreBase64 = System.getenv("KEYSTORE")
+val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
+val keyAlias = System.getenv("KEY_ALIAS")
+val keyPassword = System.getenv("KEY_PASSWORD")
+val signingReady = listOf(keystoreBase64, keystorePassword, keyAlias, keyPassword)
+    .all { !it.isNullOrBlank() }
+
+if (System.getenv("CI").equals("true", ignoreCase = true) && !signingReady) {
+    throw GradleException(
+        "Release signing is required in CI. Set KEYSTORE, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
+    )
+}
+
+val releaseKeystore = layout.buildDirectory.file("signing/orientmate-release.jks").get().asFile
+if (signingReady && !releaseKeystore.exists()) {
+    releaseKeystore.parentFile.mkdirs()
+    releaseKeystore.writeBytes(Base64.getDecoder().decode(keystoreBase64!!))
+}
+
+android {
+    namespace = "com.orientmate"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.orientmate"
+        minSdk = 21
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (signingReady) {
+                storeFile = releaseKeystore
+                storePassword = keystorePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            if (signingReady) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
+}

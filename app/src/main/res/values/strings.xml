@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">OrientMate</string>
+    <string name="setup_eyebrow">One-time setup</string>
+    <string name="setup_title">Keep your screen in sync.</string>
+    <string name="setup_subtitle">OrientMate watches how you hold your phone and gently points out when the screen lock and your device orientation disagree.</string>
+    <string name="overlay_title">Draw over other apps</string>
+    <string name="overlay_description">Shows the rotation bubble above the app you are using.</string>
+    <string name="battery_title">Stay active in the background</string>
+    <string name="battery_description">Lets OrientMate keep watching while the phone is idle.</string>
+    <string name="notification_setup_title">Foreground service notification</string>
+    <string name="notification_setup_description">Keeps the always-on orientation service visible to Android.</string>
+    <string name="service_title">Orientation listener</string>
+    <string name="service_description">OrientMate needs a foreground service to monitor physical orientation and display the helper bubble.</string>
+    <string name="permission_ready">Ready</string>
+    <string name="permission_needed">Needs access</string>
+    <string name="open">Open</string>
+    <string name="start">Start OrientMate</string>
+    <string name="setup_footer">You can manage OrientMate from Android Settings at any time.</string>
+    <string name="bubble_content_description">Rotate screen to match how you are holding the device</string>
+    <string name="notification_channel_name">OrientMate background service</string>
+    <string name="notification_channel_description">Keeps orientation matching available while you use other apps.</string>
+    <string name="notification_title">OrientMate is active</string>
+    <string name="notification_text">Watching for screen orientation mismatches</string>
+</resources>

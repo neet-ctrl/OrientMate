@@ -47,3 +47,12 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Android build output and CI-decoded signing material
+.gradle/
+build/
+app/build/
+local.properties
+*.jks
+*.keystore
+app/build/signing/

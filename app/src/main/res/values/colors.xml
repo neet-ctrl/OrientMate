@@ -1,0 +1,12 @@
+<resources>
+    <color name="primary">#6750A4</color>
+    <color name="setup_background_start">#FFF9F2</color>
+    <color name="setup_background_end">#F3ECFF</color>
+    <color name="icon_tile_background">#EDE6FF</color>
+    <color name="icon_tile_service_background">#594A7A</color>
+    <color name="service_card">#2E2742</color>
+    <color name="service_card_text">#FFFFFF</color>
+    <color name="service_card_text_secondary">#D8CFE8</color>
+    <color name="status_granted_text">#176B45</color>
+    <color name="status_needed_text">#8D4A00</color>
+</resources>
